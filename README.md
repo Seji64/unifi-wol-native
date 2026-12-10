@@ -6,53 +6,56 @@
 
 ![Icon](custom_components/unifi_wol_native/brand/icon.png)
 
-**Wake-on-LAN für Clients in beliebigen VLANs** — das UniFi-Gateway verschickt das Magic Packet
-selbst (internes v2-API-Endpoint, dasselbe wie der „Wake Up“-Button in der UniFi Network UI ≥ 11.1).
+Wake-on-LAN für Clients in beliebigen VLANs: Das Magic Packet sendet das UniFi-Gateway selbst,
+über dasselbe interne v2-Endpoint wie der „Wake Up“-Button in der UniFi Network UI (ab 11.1).
 Kein SSH, keine Firewall-Regeln, keine Helper-Hardware.
 
 ## Warum
 
-HA's eingebautes `wake_on_lan` sendet Layer-2-Broadcasts — die erreichen Clients in anderen VLANs
-nicht. Diese Integration lässt das Gateway (UniFi OS, Network ≥ 11.1) das Packet direkt über sein
-Client-VLAN-Interface senden. Der Client darf beliebige VLANs nutzen — das Gateway ist der einzige
-ANSprechpunkt.
+Das eingebaute `wake_on_lan` von HA sendet Layer-2-Broadcasts. Die erreichen Clients in anderen
+VLANs nicht. Diese Integration lässt das Gateway (UniFi OS, Network ≥ 11.1) das Packet stattdessen
+direkt über das Client-VLAN-Interface schicken. Der Client darf in jedem VLAN hängen. Ansprechpunkt
+ist allein das Gateway.
 
 ## Features
 
-- **Button-Entity** pro Client — in der UI drückbar, in Automationen nutzbar, per Sprachbefehl
-  (Service `button.press`).
-- **Neu konfigurieren** (Verbindungsdaten + Passwort) und **Optionen** (Anzeigename) nachträglich.
-- **Verbindungsprüfung** beim Setup und Neu konfigurieren — falsche Zugangsdaten oder ein falscher
-  Host fallen sofort im Formular auf.
-- **Port** und **SSL-Zertifikatprüfung** konfigurierbar (Default: 443, keine Prüfung — die Console
-  nutzt ein Self-Signed-Zertifikat).
-- Frischer Login pro Tastendruck (Console-Sessions leben nur ~2 h — kein veralteter Session-Zustand).
-- Press-Ergebnis als Button-Attribut: `result: ok | failed` + Zeitstempel (`last_attempt`).
+- Pro Client eine Button-Entity: in der UI drückbar, in Automationen nutzbar, per Sprachbefehl
+  über `button.press`.
+- Verbindungsdaten samt Passwort lassen sich nachträglich neu konfigurieren, der Anzeigename über
+  die Optionen.
+- Setup und Neu-Konfiguration prüfen die Verbindung sofort. Falsche Zugangsdaten oder ein falscher
+  Host fallen im Formular auf, nicht erst beim ersten Tastendruck.
+- Port und SSL-Zertifikatprüfung sind konfigurierbar. Default: 443, ohne Prüfung, weil die Console
+  ein Self-Signed-Zertifikat hat.
+- Jeder Tastendruck loggt sich frisch ein, denn Console-Sessions leben nur rund zwei Stunden.
+  Veraltete Session-Zustände gibt es damit nicht.
+- Das Ergebnis steht als Button-Attribut bereit: `result: ok | failed` plus Zeitstempel
+  (`last_attempt`).
 
 ## Installation
 
-1. **HACS/Marketplace**: dieses Repo als Custom-Repository hinzufügen (Kategorie „Integration“) und
-   „UniFi Wake-on-LAN (native)“ installieren. Oder: Ordner `custom_components/unifi_wol_native` nach
-   `<HA-Config>/custom_components/` kopieren.
+1. Über HACS/Marketplace: dieses Repo als Custom-Repository (Kategorie „Integration“) hinzufügen und
+   „UniFi Wake-on-LAN (native)“ installieren. Alternativ den Ordner
+   `custom_components/unifi_wol_native` nach `<HA-Config>/custom_components/` kopieren.
 2. Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → „UniFi Wake-on-LAN (native)“.
+3. In HA zu Einstellungen → Geräte & Dienste → Integration hinzufügen und
+   „UniFi Wake-on-LAN (native)“ auswählen.
 
 ## Konfiguration
 
 | Feld | Beschreibung | Default |
 |---|---|---|
-| Host | IP/Hostname der UniFi-OS-Console (ohne Port) | — |
-| Benutzer / Passwort | Lokales Console-Konto (**ohne 2FA**) | — |
+| Host | IP oder Hostname der UniFi-OS-Console, ohne Port | — |
+| Benutzer / Passwort | Lokales Console-Konto, ohne 2FA | — |
 | Port | Console-Port | 443 |
 | Site-ID | UniFi-Site | `default` |
-| SSL-Zertifikat überprüfen | Console-Zertifikat prüfen (bei Self-Signed undicht) | aus |
-| Anzeigename | Button-Name + Eintrags-Titel (nachträglich über „Optionen“ änderbar) | — |
-| MAC-Adresse | MAC des **wired** Clients, der geweckt werden soll | — |
+| SSL-Zertifikat überprüfen | Console-Zertifikat prüfen (bei Self-Signed problematisch) | aus |
+| Anzeigename | Button-Name und Eintrags-Titel, später über „Optionen“ änderbar | — |
+| MAC-Adresse | MAC des wired Clients, der geweckt werden soll | — |
 
 ## Verwendung
 
-- **UI**: Button-Entity drücken.
-- **Automation / Sprache**:
+In der UI einfach die Button-Entity drücken. Für Automationen oder Sprachbefehle:
 
 ```yaml
 action: button.press
@@ -62,34 +65,34 @@ target:
 
 ## Technik
 
-Pro Tastendruck, frisch (3 Requests):
+Pro Tastendruck laufen drei Requests, jeweils frisch:
 
-1. `POST https://<host>:<port>/api/auth/login` `{"username","password"}` → Cookies `TOKEN`, `JSESSIONID`
+1. `POST https://<host>:<port>/api/auth/login` mit `{"username","password"}` → Cookies `TOKEN`, `JSESSIONID`
 2. `GET https://<host>:<port>/api/users/self` → Response-Header `x-csrf-token`
-3. `POST https://<host>:<port>/proxy/network/v2/api/site/<site>/wake-on-lan/<MAC>`
-   (Cookies + `X-CSRF-Token`-Header, Body `{}`) → 200
+3. `POST https://<host>:<port>/proxy/network/v2/api/site/<site>/wake-on-lan/<MAC>` mit Cookies und
+   `X-CSRF-Token`-Header, Body `{}` → 200
 
-Die Cookies werden **explizit als `Cookie`-Header** weitergereicht: Die Console vergibt sie für einen
-IP-Host, und Standard-Cookie-Jars können sie verwerfen (→ 401 auf Schritt 2).
+Die Cookies gehen dabei explizit als `Cookie`-Header weiter. Die Console vergibt sie für einen
+IP-Host, und Standard-Cookie-Jars können sie unter Umständen verwerfen. Dann kommt Schritt 2 mit
+einem 401 zurück.
 
-Das ist ein **internes, undokumentiertes** Endpoint (Stand UniFi Network 11.1.61, Dez 2026) — kann
-mit Updates brechen.
+Es ist ein internes, undokumentiertes Endpoint (Stand UniFi Network 11.1.61, Dezember 2026). Ein
+Update kann es brechen.
 
 ## Fehlersuche
 
-- **`result: failed`**: HA-Logs nach `unifi_wol_native` prüfen — exakter HTTP-Status +
-  Body werden geloggt.
-- **HTTP 403 beim Login**: falscher Benutzer/Passwort — oder das Konto ist gesperrt (wiederholtes
-  Fehlschlagen sperrt Konten; entsperren oder neu anlegen).
-- **HTTP 401 nach Login**: Session-/Cookie-Problem — bitte Issue mit der Log-Zeile öffnen.
-- **Client bootet nicht trotz `ok`**: muss **wired** sein (WOL über WLAN funktioniert ohnehin fast
-  nie); WOL-Support im BIOS/OS des Clients prüfen.
+- `result: failed`: In den HA-Logs nach `unifi_wol_native` schauen. Der genaue HTTP-Status samt
+  Body wird geloggt.
+- HTTP 403 beim Login: falscher Benutzer oder Passwort, oder das Konto ist gesperrt. Mehrfaches
+  Fehlschlagen sperrt Konten; erst entsperren oder neu anlegen.
+- HTTP 401 nach dem Login: Session- oder Cookie-Problem. Bitte ein Issue mit der Log-Zeile öffnen.
+- Client bootet trotz `ok` nicht: er muss wired sein, WOL über WLAN klappt ohnehin fast nie.
+  Außerdem lohnt ein Blick auf den WOL-Support in BIOS und OS des Clients.
 
 ## Grenzen
 
-- Nur **wired Clients** (UniFi-seitige Einschränkung des Features; WLAN-WoL funktioniert ohnehin
-  fast nie).
-- Lokales UniFi-OS-Konto **ohne 2FA** nötig.
+- Es gehen nur wired Clients. Das liegt an UniFi selbst; WLAN-WoL funktioniert ohnehin fast nie.
+- Nötig ist ein lokales UniFi-OS-Konto ohne 2FA.
 
 ## Tests
 
