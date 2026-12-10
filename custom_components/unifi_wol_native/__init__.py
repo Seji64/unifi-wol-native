@@ -8,7 +8,7 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DEFAULT_PORT, DOMAIN
+from .const import DEFAULT_PORT
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["button"]
@@ -21,7 +21,6 @@ _UA = (
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up from a config entry."""
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = entry.data
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -81,6 +80,16 @@ async def _login_and_csrf(session, base, username, password):
         raise _LoginError("cannot_connect", str(err)) from err
 
 
+def _new_session(verify_ssl: bool) -> aiohttp.ClientSession:
+    """Console session: DummyCookieJar (IP-host cookies get dropped) + browser UA."""
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(ssl=verify_ssl),
+        timeout=TIMEOUT,
+        cookie_jar=aiohttp.DummyCookieJar(),
+        headers={"User-Agent": _UA, "Accept": "application/json"},
+    )
+
+
 async def validate_connection(
     host: str,
     port: int,
@@ -93,12 +102,7 @@ async def validate_connection(
     Returns None on success, otherwise a config-flow error key
     ("invalid_auth" or "cannot_connect").
     """
-    async with aiohttp.ClientSession(
-        connector=aiohttp.TCPConnector(ssl=verify_ssl),
-        timeout=TIMEOUT,
-        cookie_jar=aiohttp.DummyCookieJar(),
-        headers={"User-Agent": _UA, "Accept": "application/json"},
-    ) as session:
+    async with _new_session(verify_ssl) as session:
         base = f"https://{host}:{port}"
         try:
             await _login_and_csrf(session, base, username, password)
@@ -137,12 +141,7 @@ async def wake_via_unifi(
     """
     base = f"https://{host}:{port}"
     try:
-        async with aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(ssl=verify_ssl),
-            timeout=TIMEOUT,
-            cookie_jar=aiohttp.DummyCookieJar(),
-            headers={"User-Agent": _UA, "Accept": "application/json"},
-        ) as session:
+        async with _new_session(verify_ssl) as session:
             cookie_header, csrf = await _login_and_csrf(
                 session, base, username, password
             )
