@@ -1,6 +1,7 @@
 """UniFi native Wake-on-LAN — internes v2-API, vlanuebergreifend."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import aiohttp
@@ -10,8 +11,11 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CONF_HOST,
     CONF_PASSWORD,
+    CONF_PORT,
     CONF_SITE,
     CONF_USERNAME,
+    CONF_VERIFY_SSL,
+    DEFAULT_PORT,
     DOMAIN,
 )
 
@@ -39,7 +43,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def wake_via_unifi(
-    host: str, username: str, password: str, site: str, mac: str
+    host: str,
+    username: str,
+    password: str,
+    site: str,
+    mac: str,
+    port: int = DEFAULT_PORT,
+    verify_ssl: bool = False,
 ) -> bool:
     """Frisch einloggen, CSRF-Token holen, Magic Packet ans Gateway schicken.
 
@@ -54,59 +64,76 @@ async def wake_via_unifi(
     Umstaenden ab — die Session waere dann unauthentifiziert (401 auf
     /api/users/self). Deshalb: DummyCookieJar + Set-Cookie-Werte des Logins
     explizit als Cookie-Header an alle Folgerequests.
+
+    Netzwerkfehler (Console down, falscher Host, Timeout, TLS) werden
+    abgefangen und als False gemeldet — der Caller (Button) darf nie ein
+    Exception-Traceback sehen, sondern nur das Ergebnis.
     """
-    connector = aiohttp.TCPConnector(ssl=False)  # Self-Signed-Zertifikat der Console
+    base = f"https://{host}:{port}"
+    # verify_ssl=False (Default): Self-Signed-Zertifikat der Console, keine Pruefung.
+    connector = aiohttp.TCPConnector(ssl=verify_ssl)
     headers = {"User-Agent": _UA, "Accept": "application/json"}
-    async with aiohttp.ClientSession(
-        connector=connector,
-        timeout=TIMEOUT,
-        cookie_jar=aiohttp.DummyCookieJar(),
-        headers=headers,
-    ) as session:
-        # 1) Login -> Session-Cookies
-        async with session.post(
-            f"https://{host}/api/auth/login",
-            json={"username": username, "password": password},
-        ) as resp:
-            if resp.status >= 300:
+    try:
+        async with aiohttp.ClientSession(
+            connector=connector,
+            timeout=TIMEOUT,
+            cookie_jar=aiohttp.DummyCookieJar(),
+            headers=headers,
+        ) as session:
+            # 1) Login -> Session-Cookies
+            async with session.post(
+                f"{base}/api/auth/login",
+                json={"username": username, "password": password},
+            ) as resp:
+                if resp.status >= 300:
+                    body = await resp.text()
+                    _LOGGER.error(
+                        "UniFi-Login fehlgeschlagen: HTTP %s %s",
+                        resp.status,
+                        body[:200],
+                    )
+                    return False
+                cookie_header = _cookie_header(resp)
+                if not cookie_header:
+                    _LOGGER.error(
+                        "Login HTTP %s, aber keine Set-Cookie-Headers", resp.status
+                    )
+                    return False
+                csrf = resp.headers.get("x-csrf-token")
+
+            # 2) CSRF-Token aus Response-Header von /api/users/self
+            auth_headers = {"Cookie": cookie_header}
+            async with session.get(
+                f"{base}/api/users/self", headers=auth_headers
+            ) as resp:
+                csrf = resp.headers.get("x-csrf-token") or csrf
+                if resp.status >= 300 or not csrf:
+                    body = await resp.text()
+                    _LOGGER.error(
+                        "Kein x-csrf-token-Header erhalten (HTTP %s) %s",
+                        resp.status,
+                        body[:200],
+                    )
+                    return False
+
+            # 3) Wake-Endpoint (Session traegt der explizite Cookie-Header)
+            auth_headers["X-CSRF-Token"] = csrf
+            async with session.post(
+                f"{base}/proxy/network/v2/api/site/{site}/wake-on-lan/{mac}",
+                json={},
+                headers=auth_headers,
+            ) as resp:
+                if resp.status == 200:
+                    return True
                 body = await resp.text()
                 _LOGGER.error(
-                    "UniFi-Login fehlgeschlagen: HTTP %s %s", resp.status, body[:200]
+                    "Wake fehlgeschlagen: HTTP %s %s", resp.status, body[:200]
                 )
                 return False
-            cookie_header = _cookie_header(resp)
-            if not cookie_header:
-                _LOGGER.error("Login HTTP %s, aber keine Set-Cookie-Headers", resp.status)
-                return False
-            csrf = resp.headers.get("x-csrf-token")
-
-        # 2) CSRF-Token aus Response-Header von /api/users/self
-        auth_headers = {"Cookie": cookie_header}
-        async with session.get(
-            f"https://{host}/api/users/self", headers=auth_headers
-        ) as resp:
-            csrf = resp.headers.get("x-csrf-token") or csrf
-            if resp.status >= 300 or not csrf:
-                body = await resp.text()
-                _LOGGER.error(
-                    "Kein x-csrf-token-Header erhalten (HTTP %s) %s",
-                    resp.status,
-                    body[:200],
-                )
-                return False
-
-        # 3) Wake-Endpoint (Session traegt der explizite Cookie-Header)
-        auth_headers["X-CSRF-Token"] = csrf
-        async with session.post(
-            f"https://{host}/proxy/network/v2/api/site/{site}/wake-on-lan/{mac}",
-            json={},
-            headers=auth_headers,
-        ) as resp:
-            if resp.status == 200:
-                return True
-            body = await resp.text()
-            _LOGGER.error("Wake fehlgeschlagen: HTTP %s %s", resp.status, body[:200])
-            return False
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
+        # ClientConnectorError (Host down/refused), ClientSSLError/TLS, Timeout.
+        _LOGGER.error("UniFi-Console nicht erreichbar (%s:%s): %s", host, port, err)
+        return False
 
 
 def _cookie_header(resp) -> str:

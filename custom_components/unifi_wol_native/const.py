@@ -1,7 +1,11 @@
 DOMAIN = "unifi_wol_native"
 CONF_HOST = "host"
+CONF_PORT = "port"
 CONF_USERNAME = "username"
 CONF_PASSWORD = "***"
 CONF_SITE = "site"
+CONF_VERIFY_SSL = "verify_ssl"
 CONF_CLIENT_NAME = "client_name"
 CONF_CLIENT_MAC = "client_mac"
+DEFAULT_PORT = 443
+DEFAULT_SITE = "default"

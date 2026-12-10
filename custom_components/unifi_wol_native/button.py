@@ -9,8 +9,11 @@ from .const import (
     CONF_CLIENT_NAME,
     CONF_HOST,
     CONF_PASSWORD,
+    CONF_PORT,
     CONF_SITE,
     CONF_USERNAME,
+    CONF_VERIFY_SSL,
+    DEFAULT_PORT,
 )
 from . import wake_via_unifi
 
@@ -31,7 +34,10 @@ class UniFiWakeButton(ButtonEntity):
         """Initialize the button."""
         self.hass = hass
         self._entry = entry
-        self._attr_name = entry.data[CONF_CLIENT_NAME]
+        # Display-Name: Optionen (nach "Optionen ändern") schlagen die Daten.
+        self._attr_name = (
+            entry.options.get(CONF_CLIENT_NAME) or entry.data[CONF_CLIENT_NAME]
+        )
         self._attr_unique_id = f"{entry.entry_id}_wake"
 
     async def async_press(self) -> None:
@@ -43,6 +49,8 @@ class UniFiWakeButton(ButtonEntity):
             d[CONF_PASSWORD],
             d[CONF_SITE],
             d[CONF_CLIENT_MAC],
+            port=d.get(CONF_PORT, DEFAULT_PORT),
+            verify_ssl=d.get(CONF_VERIFY_SSL, False),
         )
         self._attr_extra_state_attributes = {
             "letzter_versuch": dt_util.now().isoformat(),
