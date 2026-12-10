@@ -13,6 +13,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 
+from . import validate_connection
 from .const import (
     CONF_CLIENT_MAC,
     CONF_CLIENT_NAME,
@@ -45,37 +46,50 @@ class UniFiWakeConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Handle the initial step."""
+        errors = None
         if user_input is not None:
-            mac = user_input[CONF_CLIENT_MAC].strip().lower()
-            await self.async_set_unique_id(mac)
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(
-                title=f"UniFi WOL {user_input[CONF_CLIENT_NAME].strip()}",
-                data={
-                    CONF_HOST: user_input[CONF_HOST].strip(),
-                    CONF_USERNAME: user_input[CONF_USERNAME].strip(),
-                    CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    CONF_PORT: user_input[CONF_PORT],
-                    CONF_SITE: (user_input.get(CONF_SITE) or DEFAULT_SITE).strip(),
-                    CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, False),
-                    CONF_CLIENT_NAME: user_input[CONF_CLIENT_NAME].strip(),
-                    CONF_CLIENT_MAC: mac,
-                },
+            error = await validate_connection(
+                host=user_input[CONF_HOST].strip(),
+                port=user_input[CONF_PORT],
+                username=user_input[CONF_USERNAME].strip(),
+                password=user_input[CONF_PASSWORD],
+                verify_ssl=user_input.get(CONF_VERIFY_SSL, False),
             )
+            if error:
+                errors = {"base": error}
+            else:
+                mac = user_input[CONF_CLIENT_MAC].strip().lower()
+                await self.async_set_unique_id(mac)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=f"UniFi WOL {user_input[CONF_CLIENT_NAME].strip()}",
+                    data={
+                        CONF_HOST: user_input[CONF_HOST].strip(),
+                        CONF_USERNAME: user_input[CONF_USERNAME].strip(),
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                        CONF_PORT: user_input[CONF_PORT],
+                        CONF_SITE: (user_input.get(CONF_SITE) or DEFAULT_SITE).strip(),
+                        CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, False),
+                        CONF_CLIENT_NAME: user_input[CONF_CLIENT_NAME].strip(),
+                        CONF_CLIENT_MAC: mac,
+                    },
+                )
+        d = user_input or {}
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_HOST, default="10.195.0.254"): str,
-                    vol.Required(CONF_USERNAME): str,
+                    vol.Required(CONF_HOST, default=d.get(CONF_HOST, "10.195.0.254")): str,
+                    vol.Required(CONF_USERNAME, default=d.get(CONF_USERNAME, "")): str,
                     vol.Required(CONF_PASSWORD): str,
-                    vol.Optional(CONF_PORT, default=DEFAULT_PORT): _PORT_SCHEMA,
-                    vol.Optional(CONF_SITE, default=DEFAULT_SITE): str,
-                    vol.Optional(CONF_VERIFY_SSL, default=False): bool,
-                    vol.Required(CONF_CLIENT_NAME, default="Eira"): str,
-                    vol.Required(CONF_CLIENT_MAC, default="9c:6b:00:8b:cb:cd"): str,
+                    vol.Optional(CONF_PORT, default=d.get(CONF_PORT, DEFAULT_PORT)): _PORT_SCHEMA,
+                    vol.Optional(CONF_SITE, default=d.get(CONF_SITE, DEFAULT_SITE)): str,
+                    vol.Optional(CONF_VERIFY_SSL, default=d.get(CONF_VERIFY_SSL, False)): bool,
+                    vol.Required(CONF_CLIENT_NAME, default=d.get(CONF_CLIENT_NAME, "Eira")): str,
+                    vol.Required(CONF_CLIENT_MAC, default=d.get(CONF_CLIENT_MAC, "9c:6b:00:8b:cb:cd")): str,
                 }
             ),
+            errors=errors,
         )
 
     async def async_step_reauth(
@@ -97,39 +111,52 @@ class UniFiWakeConfigFlow(ConfigFlow, domain=DOMAIN):
             entry = self._get_reconfigure_entry()
         else:
             entry = self._get_reauth_entry()
+        errors = None
         if user_input is not None:
-            data_updates = {
-                CONF_HOST: user_input[CONF_HOST].strip(),
-                CONF_USERNAME: user_input[CONF_USERNAME].strip(),
-                CONF_PORT: user_input[CONF_PORT],
-                CONF_SITE: (user_input.get(CONF_SITE) or DEFAULT_SITE).strip(),
-                CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, False),
-            }
-            new_password = (user_input.get(CONF_PASSWORD) or "").strip()
-            if new_password:
-                data_updates[CONF_PASSWORD] = new_password
-            return self.async_update_reload_and_abort(entry, data_updates=data_updates)
+            error = await validate_connection(
+                host=user_input[CONF_HOST].strip(),
+                port=user_input[CONF_PORT],
+                username=user_input[CONF_USERNAME].strip(),
+                password=user_input.get(CONF_PASSWORD) or entry.data[CONF_PASSWORD],
+                verify_ssl=user_input.get(CONF_VERIFY_SSL, False),
+            )
+            if error:
+                errors = {"base": error}
+            else:
+                data_updates = {
+                    CONF_HOST: user_input[CONF_HOST].strip(),
+                    CONF_USERNAME: user_input[CONF_USERNAME].strip(),
+                    CONF_PORT: user_input[CONF_PORT],
+                    CONF_SITE: (user_input.get(CONF_SITE) or DEFAULT_SITE).strip(),
+                    CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, False),
+                }
+                new_password = (user_input.get(CONF_PASSWORD) or "").strip()
+                if new_password:
+                    data_updates[CONF_PASSWORD] = new_password
+                return self.async_update_reload_and_abort(entry, data_updates=data_updates)
+        d = user_input or {}
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_HOST, default=entry.data.get(CONF_HOST, "")): str,
+                    vol.Required(CONF_HOST, default=d.get(CONF_HOST, entry.data.get(CONF_HOST, ""))): str,
                     vol.Required(
-                        CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")
+                        CONF_USERNAME, default=d.get(CONF_USERNAME, entry.data.get(CONF_USERNAME, ""))
                     ): str,
                     vol.Optional(CONF_PASSWORD): str,
                     vol.Optional(
-                        CONF_PORT, default=entry.data.get(CONF_PORT, DEFAULT_PORT)
+                        CONF_PORT, default=d.get(CONF_PORT, entry.data.get(CONF_PORT, DEFAULT_PORT))
                     ): _PORT_SCHEMA,
                     vol.Optional(
-                        CONF_SITE, default=entry.data.get(CONF_SITE, DEFAULT_SITE)
+                        CONF_SITE, default=d.get(CONF_SITE, entry.data.get(CONF_SITE, DEFAULT_SITE))
                     ): str,
                     vol.Optional(
                         CONF_VERIFY_SSL,
-                        default=entry.data.get(CONF_VERIFY_SSL, False),
+                        default=d.get(CONF_VERIFY_SSL, entry.data.get(CONF_VERIFY_SSL, False)),
                     ): bool,
                 }
             ),
+            errors=errors,
         )
 
 
@@ -157,7 +184,6 @@ class UniFiWakeOptionsFlow(OptionsFlowWithReload):
         """Manage the options."""
         if user_input is not None:
             name = (user_input.get(CONF_CLIENT_NAME) or "").strip() or self._current_name()
-            # Titel sofort mitziehen; der Button-Name folgt beim Reload.
             self.hass.config_entries.async_update_entry(
                 self._entry, title=f"UniFi WOL {name}"
             )

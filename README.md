@@ -22,10 +22,12 @@ ANSprechpunkt.
 - **Button-Entity** pro Client — in der UI drückbar, in Automationen nutzbar, per Sprachbefehl
   (Service `button.press`).
 - **Neu konfigurieren** (Verbindungsdaten + Passwort) und **Optionen** (Anzeigename) nachträglich.
+- **Verbindungsprüfung** beim Setup und Neu konfigurieren — falsche Zugangsdaten oder ein falscher
+  Host fallen sofort im Formular auf.
 - **Port** und **SSL-Zertifikatprüfung** konfigurierbar (Default: 443, keine Prüfung — die Console
   nutzt ein Self-Signed-Zertifikat).
 - Frischer Login pro Tastendruck (Console-Sessions leben nur ~2 h — kein veralteter Session-Zustand).
-- Press-Ergebnis als Button-Attribut: `ergebnis: ok | fehlgeschlagen` + Zeitstempel.
+- Press-Ergebnis als Button-Attribut: `result: ok | failed` + Zeitstempel (`last_attempt`).
 
 ## Installation
 
@@ -75,7 +77,7 @@ mit Updates brechen.
 
 ## Fehlersuche
 
-- **`ergebnis: fehlgeschlagen`**: HA-Logs nach `unifi_wol_native` prüfen — exakter HTTP-Status +
+- **`result: failed`**: HA-Logs nach `unifi_wol_native` prüfen — exakter HTTP-Status +
   Body werden geloggt.
 - **HTTP 403 beim Login**: falscher Benutzer/Passwort — oder das Konto ist gesperrt (wiederholtes
   Fehlschlagen sperrt Konten; entsperren oder neu anlegen).
@@ -98,3 +100,6 @@ python3 -m unittest discover -s tests -v   # benötigt: aiohttp, openssl
 ## Lizenz
 
 MIT
+
+UniFi and Ubiquiti are trademarks of Ubiquiti Inc. This project is an
+independent integration and is not affiliated with or endorsed by Ubiquiti.

@@ -34,7 +34,6 @@ class UniFiWakeButton(ButtonEntity):
         """Initialize the button."""
         self.hass = hass
         self._entry = entry
-        # Display-Name: Optionen (nach "Optionen ändern") schlagen die Daten.
         self._attr_name = (
             entry.options.get(CONF_CLIENT_NAME) or entry.data[CONF_CLIENT_NAME]
         )
@@ -53,7 +52,7 @@ class UniFiWakeButton(ButtonEntity):
             verify_ssl=d.get(CONF_VERIFY_SSL, False),
         )
         self._attr_extra_state_attributes = {
-            "letzter_versuch": dt_util.now().isoformat(),
-            "ergebnis": "ok" if ok else "fehlgeschlagen",
+            "last_attempt": dt_util.now().isoformat(),
+            "result": "ok" if ok else "failed",
         }
         self.async_write_ha_state()

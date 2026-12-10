@@ -1,4 +1,4 @@
-"""UniFi native Wake-on-LAN — internes v2-API, vlanuebergreifend."""
+"""UniFi native Wake-on-LAN — internal v2 API, VLAN-crossing."""
 from __future__ import annotations
 
 import asyncio
@@ -8,22 +8,11 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_PORT,
-    CONF_SITE,
-    CONF_USERNAME,
-    CONF_VERIFY_SSL,
-    DEFAULT_PORT,
-    DOMAIN,
-)
+from .const import DEFAULT_PORT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["button"]
 TIMEOUT = aiohttp.ClientTimeout(total=20)
-# Browser-UA: eliminiert UA-bedingte Ablehnung als Variable (die Console-UI
-# sendet eine Browser-UA; unbekannte Clients koennen sonst differenzieren).
 _UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -42,6 +31,83 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
+class _LoginError(Exception):
+    """Login/CSRF failure; key is a config-flow error key."""
+
+    def __init__(self, key: str, detail: str) -> None:
+        super().__init__(detail)
+        self.key = key
+        self.detail = detail
+
+
+async def _login_and_csrf(session, base, username, password):
+    """Log in and fetch the CSRF token (steps 1+2 of the wake recipe).
+
+    Returns (cookie_header, csrf_token). Raises _LoginError with key
+    "invalid_auth" (console rejected the credentials) or "cannot_connect"
+    (network, TLS, unexpected HTTP, missing token).
+    """
+    try:
+        async with session.post(
+            f"{base}/api/auth/login",
+            json={"username": username, "password": password},
+        ) as resp:
+            if resp.status in (401, 403):
+                raise _LoginError(
+                    "invalid_auth", f"HTTP {resp.status} {(await resp.text())[:200]}"
+                )
+            if resp.status >= 300:
+                raise _LoginError(
+                    "cannot_connect", f"HTTP {resp.status} {(await resp.text())[:200]}"
+                )
+            cookie_header = _cookie_header(resp)
+            if not cookie_header:
+                raise _LoginError(
+                    "cannot_connect", f"HTTP {resp.status}, no Set-Cookie headers"
+                )
+            csrf = resp.headers.get("x-csrf-token")
+
+        async with session.get(
+            f"{base}/api/users/self", headers={"Cookie": cookie_header}
+        ) as resp:
+            csrf = resp.headers.get("x-csrf-token") or csrf
+            if resp.status >= 300 or not csrf:
+                raise _LoginError(
+                    "cannot_connect",
+                    f"no x-csrf-token (HTTP {resp.status}) {(await resp.text())[:200]}",
+                )
+        return cookie_header, csrf
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
+        raise _LoginError("cannot_connect", str(err)) from err
+
+
+async def validate_connection(
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    verify_ssl: bool = False,
+) -> str | None:
+    """Check credentials against the console before setup or reconfigure.
+
+    Returns None on success, otherwise a config-flow error key
+    ("invalid_auth" or "cannot_connect").
+    """
+    async with aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(ssl=verify_ssl),
+        timeout=TIMEOUT,
+        cookie_jar=aiohttp.DummyCookieJar(),
+        headers={"User-Agent": _UA, "Accept": "application/json"},
+    ) as session:
+        base = f"https://{host}:{port}"
+        try:
+            await _login_and_csrf(session, base, username, password)
+        except _LoginError as err:
+            _LOGGER.error("Connection check failed (%s:%s): %s", host, port, err.detail)
+            return err.key
+    return None
+
+
 async def wake_via_unifi(
     host: str,
     username: str,
@@ -51,73 +117,36 @@ async def wake_via_unifi(
     port: int = DEFAULT_PORT,
     verify_ssl: bool = False,
 ) -> bool:
-    """Frisch einloggen, CSRF-Token holen, Magic Packet ans Gateway schicken.
+    """Log in fresh, fetch a CSRF token, send the magic packet via the gateway.
 
-    Recipe (UniFi Network >= 11.1, internes v2-Endpoint):
-    1. POST /api/auth/login -> Session-Cookies (TOKEN, JSESSIONID, ~2 h gueltig)
-    2. GET /api/users/self -> Response-Header x-csrf-token
-    3. POST /proxy/network/v2/api/site/<site>/wake-on-lan/<mac> (Cookies +
-       X-CSRF-Token-Header, Body {})
+    Recipe (UniFi Network >= 11.1, internal v2 endpoint):
+    1. POST /api/auth/login -> session cookies (~2 h validity)
+    2. GET /api/users/self -> x-csrf-token response header
+    3. POST /proxy/network/v2/api/site/<site>/wake-on-lan/<mac> (cookies +
+       X-CSRF-Token header, body {})
 
-    Wichtig: Die Console vergibt Cookies fuer einen IP-Host. Cookie-Jars
-    (http.cookies-Basis) lehnen Domain-Attribute fuer IP-Adressen unter
-    Umstaenden ab — die Session waere dann unauthentifiziert (401 auf
-    /api/users/self). Deshalb: DummyCookieJar + Set-Cookie-Werte des Logins
-    explizit als Cookie-Header an alle Folgerequests.
+    The console issues cookies for an IP host, and http.cookies-based cookie
+    jars may drop domain attributes for IP addresses — the session would then
+    be unauthenticated (401 on /api/users/self). Therefore: DummyCookieJar +
+    the login's Set-Cookie values forwarded explicitly as a Cookie header on
+    all follow-up requests. The browser user agent mirrors the console UI
+    (unknown clients may be handled differently).
 
-    Netzwerkfehler (Console down, falscher Host, Timeout, TLS) werden
-    abgefangen und als False gemeldet — der Caller (Button) darf nie ein
-    Exception-Traceback sehen, sondern nur das Ergebnis.
+    Network failures (console down, wrong host, timeout, TLS) are caught and
+    reported as False — callers (the button) never see a traceback.
     """
     base = f"https://{host}:{port}"
-    # verify_ssl=False (Default): Self-Signed-Zertifikat der Console, keine Pruefung.
-    connector = aiohttp.TCPConnector(ssl=verify_ssl)
-    headers = {"User-Agent": _UA, "Accept": "application/json"}
     try:
         async with aiohttp.ClientSession(
-            connector=connector,
+            connector=aiohttp.TCPConnector(ssl=verify_ssl),
             timeout=TIMEOUT,
             cookie_jar=aiohttp.DummyCookieJar(),
-            headers=headers,
+            headers={"User-Agent": _UA, "Accept": "application/json"},
         ) as session:
-            # 1) Login -> Session-Cookies
-            async with session.post(
-                f"{base}/api/auth/login",
-                json={"username": username, "password": password},
-            ) as resp:
-                if resp.status >= 300:
-                    body = await resp.text()
-                    _LOGGER.error(
-                        "UniFi-Login fehlgeschlagen: HTTP %s %s",
-                        resp.status,
-                        body[:200],
-                    )
-                    return False
-                cookie_header = _cookie_header(resp)
-                if not cookie_header:
-                    _LOGGER.error(
-                        "Login HTTP %s, aber keine Set-Cookie-Headers", resp.status
-                    )
-                    return False
-                csrf = resp.headers.get("x-csrf-token")
-
-            # 2) CSRF-Token aus Response-Header von /api/users/self
-            auth_headers = {"Cookie": cookie_header}
-            async with session.get(
-                f"{base}/api/users/self", headers=auth_headers
-            ) as resp:
-                csrf = resp.headers.get("x-csrf-token") or csrf
-                if resp.status >= 300 or not csrf:
-                    body = await resp.text()
-                    _LOGGER.error(
-                        "Kein x-csrf-token-Header erhalten (HTTP %s) %s",
-                        resp.status,
-                        body[:200],
-                    )
-                    return False
-
-            # 3) Wake-Endpoint (Session traegt der explizite Cookie-Header)
-            auth_headers["X-CSRF-Token"] = csrf
+            cookie_header, csrf = await _login_and_csrf(
+                session, base, username, password
+            )
+            auth_headers = {"Cookie": cookie_header, "X-CSRF-Token": csrf}
             async with session.post(
                 f"{base}/proxy/network/v2/api/site/{site}/wake-on-lan/{mac}",
                 json={},
@@ -126,18 +155,23 @@ async def wake_via_unifi(
                 if resp.status == 200:
                     return True
                 body = await resp.text()
-                _LOGGER.error(
-                    "Wake fehlgeschlagen: HTTP %s %s", resp.status, body[:200]
-                )
+                _LOGGER.error("Wake failed: HTTP %s %s", resp.status, body[:200])
                 return False
+    except _LoginError as err:
+        if err.key == "invalid_auth":
+            _LOGGER.error("UniFi login rejected (%s:%s): %s", host, port, err.detail)
+        else:
+            _LOGGER.error(
+                "UniFi console unreachable (%s:%s): %s", host, port, err.detail
+            )
+        return False
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as err:
-        # ClientConnectorError (Host down/refused), ClientSSLError/TLS, Timeout.
-        _LOGGER.error("UniFi-Console nicht erreichbar (%s:%s): %s", host, port, err)
+        _LOGGER.error("UniFi console unreachable (%s:%s): %s", host, port, err)
         return False
 
 
 def _cookie_header(resp) -> str:
-    """'name=value; name2=value2' aus allen Set-Cookie-Headern einer Response."""
+    """'name=value; name2=value2' from all Set-Cookie headers of a response."""
     pairs = []
     for raw in resp.headers.getall("Set-Cookie", []):
         pair = raw.split(";", 1)[0].strip()

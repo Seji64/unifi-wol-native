@@ -36,7 +36,6 @@ class _ConfigFlowBase:
         super().__init_subclass__(**kwargs)
 
 
-# --- Home-Assistant-Stubs: Komponente ausserhalb von HA importierbar machen ---
 _stub_module("homeassistant")
 _stub_module("homeassistant.core", HomeAssistant=object, callback=lambda fn: fn)
 _stub_module(
@@ -55,16 +54,20 @@ _stub_module("homeassistant.helpers")
 _stub_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
 _dt = _stub_module("homeassistant.util.dt", now=lambda: "2026-01-01T00:00:00+00:00")
 _util = _stub_module("homeassistant.util")
-_util.dt = _dt  # `from homeassistant.util import dt` braucht das Attribut
+_util.dt = _dt
 
-from custom_components.unifi_wol_native import _cookie_header, wake_via_unifi  # noqa: E402
+from custom_components.unifi_wol_native import (  # noqa: E402
+    _cookie_header,
+    validate_connection,
+    wake_via_unifi,
+)
 
 
 class ModuleImportTest(unittest.TestCase):
-    """Import-Smoke-Test fuer alle drei Module (faengt ImportError/AttributeError).
+    """Import smoke test for all three modules (catches ImportError/AttributeError).
 
-    voluptuous wird gestubbt: nur das modulinvariante _PORT_SCHEMA laeuft beim
-    Import; die Form-Schemas werden erst in Funktionen gebaut.
+    voluptuous is stubbed: only the module-level _PORT_SCHEMA runs at import;
+    the form schemas are built inside the functions.
     """
 
     def test_config_flow_and_button_import(self):
@@ -87,6 +90,7 @@ class ModuleImportTest(unittest.TestCase):
         import custom_components.unifi_wol_native.button  # noqa: F401
         import custom_components.unifi_wol_native.config_flow  # noqa: F401
 
+
 try:
     import ssl as ssl_mod
 
@@ -98,9 +102,9 @@ except ImportError:  # pragma: no cover
     HAS_DEPS = False
 
 
-@unittest.skipUnless(HAS_DEPS and shutil.which("openssl"), "aiohttp/openssl fehlen")
+@unittest.skipUnless(HAS_DEPS and shutil.which("openssl"), "aiohttp/openssl missing")
 class WakeViaUnifiTest(unittest.IsolatedAsyncioTestCase):
-    """wake_via_unifi gegen einen echten (TLS-)Testserver — kein Mock."""
+    """wake_via_unifi against a real (TLS) test server — no mocks."""
 
     @classmethod
     def setUpClass(cls):
@@ -124,7 +128,7 @@ class WakeViaUnifiTest(unittest.IsolatedAsyncioTestCase):
 
     async def _start(self, *, login_status=200, login_cookies=("TOKEN=***; Path=/",),
                      self_csrf="csrf123", wake_status=200):
-        """Startet einen Mini-Console-Server; liefert (port, gesehen)."""
+        """Start a mini console server; returns (port, seen)."""
         seen: list = []
 
         async def handle_login(request):
@@ -172,7 +176,7 @@ class WakeViaUnifiTest(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_success_sends_explicit_cookie_and_csrf(self):
-        """Der Fix: Cookies des Logins landen als Cookie-Header bei self+wake."""
+        """The fix: login cookies are sent as explicit Cookie headers on self+wake."""
         port, seen = await self._start()
         ok = await self._wake(port)
         self.assertTrue(ok)
@@ -183,25 +187,25 @@ class WakeViaUnifiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[2][2], "{}")
 
     async def test_login_failure_short_circuits(self):
-        """403 beim Login (falsches Passwort) -> False, keine Folgerequests."""
+        """403 at login (wrong password) -> False, no follow-up requests."""
         port, seen = await self._start(login_status=403, login_cookies=())
         ok = await self._wake(port)
         self.assertFalse(ok)
         self.assertEqual([step[0] for step in seen], ["login"])
 
     async def test_missing_csrf_fails(self):
-        """Kein x-csrf-token-Header auf /api/users/self -> False."""
+        """No x-csrf-token header on /api/users/self -> False."""
         port, seen = await self._start(self_csrf=None)
         ok = await self._wake(port)
         self.assertFalse(ok)
         self.assertEqual([step[0] for step in seen], ["login", "self"])
 
     async def test_unreachable_console_returns_false(self):
-        """Netzwerkfehler (Console down / falscher Host) -> False, kein Crash.
+        """Network error (console down / wrong host) -> False, no crash.
 
-        Regression for the un-wrapped aiohttp calls: without the try/except in
-        wake_via_unifi a refused connection propagated into async_press, left
-        the button's `ergebnis` attribute stale, and dumped a traceback.
+        Regression: without the try/except, a refused connection propagated
+        into async_press, left the result attribute stale and dumped a
+        traceback.
         """
         ok = await wake_via_unifi(
             "127.0.0.1", "agent", "geheim", "default", "aa:bb:cc:dd:ee:ff",
@@ -209,8 +213,31 @@ class WakeViaUnifiTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(ok)
 
+    async def test_validate_connection_success(self):
+        """Valid credentials -> None (no error key)."""
+        port, _ = await self._start()
+        result = await validate_connection(
+            "127.0.0.1", port, "agent", "geheim", verify_ssl=False
+        )
+        self.assertIsNone(result)
+
+    async def test_validate_connection_invalid_auth(self):
+        """403 at login -> 'invalid_auth'."""
+        port, _ = await self._start(login_status=403, login_cookies=())
+        result = await validate_connection(
+            "127.0.0.1", port, "agent", "falsch", verify_ssl=False
+        )
+        self.assertEqual(result, "invalid_auth")
+
+    async def test_validate_connection_cannot_connect(self):
+        """Unreachable console -> 'cannot_connect'."""
+        result = await validate_connection(
+            "127.0.0.1", 1, "agent", "geheim", verify_ssl=False
+        )
+        self.assertEqual(result, "cannot_connect")
+
     async def test_cookie_header_parser(self):
-        """Mehrere Set-Cookie-Header -> 'name=value; name2=value2'."""
+        """Multiple Set-Cookie headers -> 'name=value; name2=value2'."""
 
         class FakeResp:
             headers = CIMultiDict()

@@ -6,7 +6,7 @@
         "data": {
           "host": "Gateway-IP / Hostname",
           "username": "Lokaler UniFi-Benutzer",
-          "password": "***",
+          "password": "Lokales UniFi-Passwort",
           "port": "Port",
           "site": "Site-ID",
           "verify_ssl": "SSL-Zertifikat überprüfen",
@@ -25,7 +25,7 @@
         "data": {
           "host": "Gateway-IP / Hostname",
           "username": "Lokaler UniFi-Benutzer",
-          "password": "***",
+          "password": "Lokales UniFi-Passwort",
           "port": "Port",
           "site": "Site-ID",
           "verify_ssl": "SSL-Zertifikat überprüfen"
@@ -35,6 +35,10 @@
     "abort": {
       "already_configured": "Für diese MAC existiert bereits ein Eintrag.",
       "reconfigure_successful": "Neukonfigurierung erfolgreich."
+    },
+    "error": {
+      "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
     }
   },
   "options": {
