@@ -1,0 +1,7 @@
+DOMAIN = "unifi_wol_native"
+CONF_HOST = "host"
+CONF_USERNAME = "username"
+CONF_PASSWORD = "***"
+CONF_SITE = "site"
+CONF_CLIENT_NAME = "client_name"
+CONF_CLIENT_MAC = "client_mac"

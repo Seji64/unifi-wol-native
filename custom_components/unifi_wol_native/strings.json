@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "UniFi Wake-on-LAN (native API)",
+        "data": {
+          "host": "Gateway-IP / Hostname",
+          "username": "Lokaler UniFi-Benutzer",
+          "password": "***",
+          "site": "Site-ID",
+          "client_name": "Anzeigename",
+          "client_mac": "MAC-Adresse des Clients"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Für diese MAC existiert bereits ein Eintrag."
+    }
+  }
+}
