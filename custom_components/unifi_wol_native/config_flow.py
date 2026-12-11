@@ -79,14 +79,14 @@ class UniFiWakeConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_HOST, default=d.get(CONF_HOST, "10.195.0.254")): str,
+                    vol.Required(CONF_HOST, default=d.get(CONF_HOST, "")): str,
                     vol.Required(CONF_USERNAME, default=d.get(CONF_USERNAME, "")): str,
                     vol.Required(CONF_PASSWORD): str,
                     vol.Optional(CONF_PORT, default=d.get(CONF_PORT, DEFAULT_PORT)): _PORT_SCHEMA,
                     vol.Optional(CONF_SITE, default=d.get(CONF_SITE, DEFAULT_SITE)): str,
                     vol.Optional(CONF_VERIFY_SSL, default=d.get(CONF_VERIFY_SSL, False)): bool,
-                    vol.Required(CONF_CLIENT_NAME, default=d.get(CONF_CLIENT_NAME, "Eira")): str,
-                    vol.Required(CONF_CLIENT_MAC, default=d.get(CONF_CLIENT_MAC, "9c:6b:00:8b:cb:cd")): str,
+                    vol.Required(CONF_CLIENT_NAME, default=d.get(CONF_CLIENT_NAME, "")): str,
+                    vol.Required(CONF_CLIENT_MAC, default=d.get(CONF_CLIENT_MAC, "")): str,
                 }
             ),
             errors=errors,

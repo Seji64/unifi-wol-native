@@ -59,7 +59,7 @@ Press the button entity in the UI. For automations or voice commands:
 ```yaml
 action: button.press
 target:
-  entity_id: button.eira
+  entity_id: button.laptop
 ```
 
 ## How it works
