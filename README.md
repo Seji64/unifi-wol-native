@@ -4,8 +4,6 @@
 [![UniFi Network ≥ 11.1](https://img.shields.io/badge/UniFi%20Network-%E2%89%A511.1-005BFF)](https://ui.com)
 [![HA ≥ 2026.3](https://img.shields.io/badge/HA-%E2%89%A52026.3-18BCF2)](https://www.home-assistant.io)
 
-![Icon](custom_components/unifi_wol_native/brand/icon.png)
-
 Wake-on-LAN for clients in any VLAN. The UniFi gateway sends the magic packet itself, through the
 same internal v2 endpoint the "Wake Up" button in the UniFi Network UI (11.1 and later) uses.
 No SSH, no firewall rules, no helper hardware.
