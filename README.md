@@ -57,7 +57,7 @@ Press the button entity in the UI. For automations or voice commands:
 ```yaml
 action: button.press
 target:
-  entity_id: button.laptop
+  entity_id: button.my_wol_pc
 ```
 
 ## How it works
