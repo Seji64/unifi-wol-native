@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "UniFi Wake-on-LAN (native API)",
+        "data": {
+          "host": "Gateway IP / hostname",
+          "username": "Local UniFi username",
+          "password": "Local UniFi password",
+          "port": "Port",
+          "site": "Site ID",
+          "verify_ssl": "Verify SSL certificate",
+          "client_name": "Display name",
+          "client_mac": "Client MAC address"
+        },
+        "data_description": {
+          "host": "IP or hostname of the UniFi OS console (no port — use the port field)",
+          "username": "Local console account without 2FA",
+          "client_mac": "MAC address of the wired client to wake"
+        }
+      },
+      "reconfigure": {
+        "title": "UniFi Wake-on-LAN — reconfigure",
+        "description": "Leave the password empty to keep the current one.",
+        "data": {
+          "host": "Gateway IP / hostname",
+          "username": "Local UniFi username",
+          "password": "Local UniFi password",
+          "port": "Port",
+          "site": "Site ID",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "An entry for this MAC already exists.",
+      "reconfigure_successful": "Reconfiguration successful."
+    },
+    "error": {
+      "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "UniFi Wake-on-LAN options",
+        "data": {
+          "client_name": "Display name"
+        },
+        "data_description": {
+          "client_name": "Used as button name and entry title"
+        }
+      }
+    }
+  }
+}
