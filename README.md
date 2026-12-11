@@ -1,5 +1,6 @@
 # UniFi Wake-on-LAN (native)
 
+[![Validate](https://github.com/Seji64/unifi-wol-native/actions/workflows/validate.yml/badge.svg)](https://github.com/Seji64/unifi-wol-native/actions/workflows/validate.yml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![UniFi Network ≥ 11.1](https://img.shields.io/badge/UniFi%20Network-%E2%89%A511.1-005BFF)](https://ui.com)
 [![HA ≥ 2026.3](https://img.shields.io/badge/HA-%E2%89%A52026.3-18BCF2)](https://www.home-assistant.io)
@@ -30,6 +31,8 @@ contact point.
   (`last_attempt`).
 
 ## Installation
+
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Seji64&repository=unifi-wol-native&category=integration)
 
 1. Via HACS/Marketplace: add this repo as a custom repository (category "Integration") and install
    "UniFi Wake-on-LAN (native)". Or copy the `custom_components/unifi_wol_native` folder into
